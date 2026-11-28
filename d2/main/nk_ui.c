@@ -942,6 +942,7 @@ static void nk_ui_checkbox_short(struct nk_context *ctx, const char *label, shor
 #define NK_UI_PALETTE_BYTES 768
 #define NK_UI_FONT_CHARS 256
 #define NK_UI_HEAD_PX_DIVISOR 36
+#define NK_UI_REF_SCREEN_H 1080
 #define NK_UI_BODY_TO_HEAD 0.6f
 // Headings are drawn above their natural scale so they read as headings and
 // not as another row of options.
@@ -1176,9 +1177,13 @@ static int nk_ui_bake_font(struct nk_ui_font *font, const grs_font *src, int sca
 // Panels size themselves as a share of the screen. On an ultrawide that share
 // of the full width is a stretched slab, so they size against a 16:9 slice
 // instead and stay centred; a narrower screen is used as it is.
+#define UI_WIDE_MIN	100
+#define UI_WIDE_MAX	240	// 16:9 x 2.4 covers 32:9 super-ultrawides
+
 static int nk_ui_layout_width(int width, int height)
 {
-	int widest = (int)(height * NK_UI_MAX_LAYOUT_ASPECT);
+	int wide_pct = max(UI_WIDE_MIN, min(GameCfg.UiWideLayout, UI_WIDE_MAX));
+	int widest = (int)(height * NK_UI_MAX_LAYOUT_ASPECT * wide_pct / 100.0f);
 
 	return width < widest ? width : widest;
 }
@@ -1220,6 +1225,26 @@ static void nk_ui_note(const char *text, float extra_rows)
 	wanted = nk_ui_text_width(&s_body_font, text) + extra_rows * s_row_h;
 	if (wanted > s_widest_label)
 		s_widest_label = wanted;
+}
+
+// SNG: a row of toggles asks for room for all its columns, then drops to
+// fewer when the panel still can't fit them, instead of clipping labels
+static void nk_ui_toggle_row(struct nk_context *ctx, int wanted, const char *const *labels, int count)
+{
+	float avail = nk_window_get_content_region(ctx).w;
+	float gap = ctx->style.window.spacing.x;
+	float need = 0.0f;
+	int cols = wanted;
+	int i;
+
+	for (i = 0; i < count; i++)
+		if (s_body_font.ready)
+			need = max(need, nk_ui_text_width(&s_body_font, labels[i]) + NK_UI_TOGGLE_EXTRA_ROWS * s_row_h);
+	if (need * wanted + gap * (wanted - 1) > s_widest_label)
+		s_widest_label = need * wanted + gap * (wanted - 1);
+	while (cols > 1 && need * cols + gap * (cols - 1) > avail)
+		cols--;
+	nk_layout_row_dynamic(ctx, NK_UI_ROW_HEIGHT, cols);
 }
 
 // Widest a single item wants its panel to be, widget chrome included.
@@ -1512,6 +1537,7 @@ static void nk_ui_sync_fonts(void)
 	grs_font *body = GAME_FONT, *head = MEDIUM1_FONT, *title = HUGE_FONT;
 	int screen_h = grd_curscreen->sc_h;
 	int head_px, head_scale, base_h, head_h, body_h, body_scale, title_scale;
+	float stretch, base_px, body_px;
 	int textures_lost;
 
 	if (!s_initialized || !body)
@@ -1537,20 +1563,27 @@ static void nk_ui_sync_fonts(void)
 	// Sizes hang off the heading font, which is what the panels used to be
 	// set in: the body is a fraction of it and the title a multiple, so the
 	// whole scheme keeps its proportions at any resolution.
-	head_px = max(head->ft_h, screen_h / NK_UI_HEAD_PX_DIVISOR);
+	// SNG: sizes are worked out at a reference height with whole-number
+	// font steps, then stretched smoothly to this screen, so text keeps the
+	// same share of every panel at any resolution (no step that overflows
+	// fixed rows on some heights and not others)
+	head_px = max(head->ft_h, NK_UI_REF_SCREEN_H / NK_UI_HEAD_PX_DIVISOR);
 	head_scale = max(1, (head_px + head->ft_h / 2) / head->ft_h);
 	base_h = head->ft_h * head_scale;
-	// The boost is fractional, so the atlas stays at 1x and only the draw
-	// size grows; the body still sizes off the unboosted height.
-	head_h = (int)(base_h * NK_UI_HEAD_BOOST * nk_ui_scale() * nk_ui_text_factor() + 0.5f);
-
 	body_scale = max(1, (int)(base_h * NK_UI_BODY_TO_HEAD / body->ft_h + 0.5f));
 	// A body no smaller than the heading over it is not a body.
 	while (body_scale > 1 && body->ft_h * body_scale >= base_h)
 		body_scale--;
+	stretch = (float)screen_h / NK_UI_REF_SCREEN_H;
+	base_px = max((float)head->ft_h, base_h * stretch);
+	body_px = max((float)body->ft_h, body->ft_h * body_scale * stretch);
+
+	// The boost is fractional, so the atlas stays at 1x and only the draw
+	// size grows; the body still sizes off the unboosted height.
+	head_h = (int)(base_px * NK_UI_HEAD_BOOST * nk_ui_scale() * nk_ui_text_factor() + 0.5f);
 	if (!nk_ui_bake_font(&s_body_font, body, 1))
 		return;
-	body_h = (int)(body->ft_h * body_scale * NK_UI_BODY_BOOST * nk_ui_scale() * nk_ui_text_factor() + 0.5f);
+	body_h = (int)(body_px * NK_UI_BODY_BOOST * nk_ui_scale() * nk_ui_text_factor() + 0.5f);
 	s_body_font.scale = (float)body_h / body->ft_h;
 	s_body_font.handle.height = (float)body_h;
 	nk_ui_bake_white_texture();
@@ -2149,7 +2182,13 @@ static void nk_ui_build_weapon_autoselect(struct nk_context *ctx, void *userdata
 		PlayerCfg.LaserAutoselectMinLevel = 1;
 	}
 
-	nk_layout_row_dynamic(ctx, NK_UI_ROW_HEIGHT, 2);
+	{
+		static const char *const autoselect_labels[] = {
+			"No autoselect while firing", "Only cycle autoselect weapons",
+			"Autoselect after firing", "Classic no-ammo autoselect",
+		};
+		nk_ui_toggle_row(ctx, 2, autoselect_labels, SDL_arraysize(autoselect_labels));
+	}
 	nk_ui_checkbox_ubyte(ctx, "No autoselect while firing", &PlayerCfg.NoFireAutoselect);
 	nk_ui_checkbox_ubyte(ctx, "Only cycle autoselect weapons", &PlayerCfg.CycleAutoselectOnly);
 	nk_ui_checkbox_ubyte(ctx, "Autoselect after firing", &PlayerCfg.SelectAfterFire);
@@ -3227,7 +3266,10 @@ static void nk_ui_build_players(struct nk_context *ctx)
 	Netgame.max_numobservers = (ubyte)v;
 	if (!Netgame.max_numobservers)
 		return;
-	nk_layout_row_dynamic(ctx, NK_UI_ROW_HEIGHT, 2);
+	{
+		static const char *const obs_labels[] = { "Broadcast delay", "Minimal observer info" };
+		nk_ui_toggle_row(ctx, 2, obs_labels, SDL_arraysize(obs_labels));
+	}
 	nk_ui_checkbox_ubyte(ctx, "Broadcast delay", &Netgame.obs_delay);
 	nk_ui_checkbox_ubyte(ctx, "Minimal observer info", &Netgame.obs_min);
 }
@@ -3292,7 +3334,10 @@ static void nk_ui_build_access(struct nk_context *ctx)
 	int restricted = Netgame.RefusePlayers != 0;
 
 	nk_ui_section(ctx, "ACCESS");
-	nk_layout_row_dynamic(ctx, NK_UI_ROW_HEIGHT, 3);
+	{
+		static const char *const access_labels[] = { "Open", "Closed", "Restricted" };
+		nk_ui_toggle_row(ctx, 3, access_labels, SDL_arraysize(access_labels));
+	}
 	if (nk_option_label(ctx, "Open", !closed && !restricted)) { Netgame.game_flags &= ~NETGAME_FLAG_CLOSED; Netgame.RefusePlayers = 0; }
 	if (nk_option_label(ctx, "Closed", closed)) { Netgame.game_flags |= NETGAME_FLAG_CLOSED; Netgame.RefusePlayers = 0; }
 	if (nk_option_label(ctx, "Restricted", restricted)) { Netgame.game_flags &= ~NETGAME_FLAG_CLOSED; Netgame.RefusePlayers = 1; }
@@ -7042,6 +7087,7 @@ static void nk_ui_reset_menu_size(void)
 	GameCfg.UiTextScale = UI_STOCK;
 	GameCfg.UiRowSpacing = UI_STOCK;
 	GameCfg.UiPanelWidth = UI_STOCK;
+	GameCfg.UiWideLayout = UI_STOCK;
 	GameCfg.UiFitMenus = 1;
 	GameCfg.UiTabs = 1;
 }
@@ -7062,6 +7108,7 @@ static void nk_ui_build_menu_size(struct nk_context *ctx, void *userdata)
 	nk_ui_pct_slider(ctx, "Text size", &GameCfg.UiTextScale, UI_TEXT_MIN, UI_TEXT_MAX, 5);
 	nk_ui_pct_slider(ctx, "Row spacing", &GameCfg.UiRowSpacing, UI_ROWS_MIN, UI_ROWS_MAX, 10);
 	nk_ui_pct_slider(ctx, "Panel width", &GameCfg.UiPanelWidth, UI_WIDTH_MIN, UI_WIDTH_MAX, 5);
+	nk_ui_pct_slider(ctx, "Ultrawide spread", &GameCfg.UiWideLayout, UI_WIDE_MIN, UI_WIDE_MAX, 10);
 	nk_checkbox_label(ctx, "Shrink tall menus to fit the screen", &fit);
 	GameCfg.UiFitMenus = fit;
 	{

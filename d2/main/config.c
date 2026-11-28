@@ -75,6 +75,7 @@ static const char UiScaleStr[] ="UiScale";
 static const char UiTextScaleStr[] ="UiTextScale";
 static const char UiRowSpacingStr[] ="UiRowSpacing";
 static const char UiPanelWidthStr[] ="UiPanelWidth";
+static const char UiWideLayoutStr[] ="UiWideLayout";
 static const char UiFitMenusStr[] ="UiFitMenus";
 static const char UiTabsStr[] ="UiTabs";
 static const char PadPauseStr[] ="PadPauseButton";
@@ -138,6 +139,7 @@ int ReadConfigFile()
 	GameCfg.UiTextScale = 100;
 	GameCfg.UiRowSpacing = 100;
 	GameCfg.UiPanelWidth = 100;
+	GameCfg.UiWideLayout = 100;
 	GameCfg.UiFitMenus = 1;
 	GameCfg.UiTabs = 1;
 	GameCfg.PadPause = PAD_PAUSE_DEFAULT;
@@ -279,6 +281,8 @@ int ReadConfigFile()
 				GameCfg.UiRowSpacing = strtol(value, NULL, 10);
 			else if (!strcmp(token, UiPanelWidthStr))
 				GameCfg.UiPanelWidth = strtol(value, NULL, 10);
+			else if (!strcmp(token, UiWideLayoutStr))
+				GameCfg.UiWideLayout = strtol(value, NULL, 10);
 			else if (!strcmp(token, UiFitMenusStr))
 				GameCfg.UiFitMenus = strtol(value, NULL, 10);
 			else if (!strcmp(token, UiTabsStr))
@@ -358,6 +362,7 @@ int WriteConfigFile()
 	PHYSFSX_printf(infile, "%s=%i\n", UiTextScaleStr, GameCfg.UiTextScale);
 	PHYSFSX_printf(infile, "%s=%i\n", UiRowSpacingStr, GameCfg.UiRowSpacing);
 	PHYSFSX_printf(infile, "%s=%i\n", UiPanelWidthStr, GameCfg.UiPanelWidth);
+	PHYSFSX_printf(infile, "%s=%i\n", UiWideLayoutStr, GameCfg.UiWideLayout);
 	PHYSFSX_printf(infile, "%s=%i\n", UiFitMenusStr, GameCfg.UiFitMenus);
 	PHYSFSX_printf(infile, "%s=%i\n", UiTabsStr, GameCfg.UiTabs);
 	PHYSFSX_printf(infile, "%s=%i\n", PadPauseStr, GameCfg.PadPause);

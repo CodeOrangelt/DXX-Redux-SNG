@@ -63,6 +63,7 @@ typedef struct Cfg
 	int UiTextScale;	// SNG: text size relative to UiScale, percent
 	int UiRowSpacing;	// SNG: gap between rows, percent of stock
 	int UiPanelWidth;	// SNG: menu panel width, percent of stock
+	int UiWideLayout;	// SNG: how far menus may spread on ultrawides, percent of a 16:9 slice
 	int UiFitMenus;	// SNG: shrink a menu taller than the screen instead of scrolling
 	int UiTabs;	// SNG: menu sections as tabs across the top instead of fold-outs
 	int PadPause;	// SNG: pad button that opens the game menu (Esc), -1 none; not per pilot
