@@ -5045,15 +5045,35 @@ net_udp_select_teams(void)
 			return 1;
 		}
 
-		else if ((choice > 0) && (choice < opt_team_b)) {
+		else if ((choice > 0) && (choice < opt_team_b) && (m[choice].type == NM_TYPE_MENU)) {
 			team_vector |= (1 << pnums[choice]);
 		}
-		else if ((choice > opt_team_b) && (choice < opt-2)) {
+		else if ((choice > opt_team_b) && (choice < opt-2) && (m[choice].type == NM_TYPE_MENU)) {
 			team_vector &= ~(1 << pnums[choice]);
 		}
 		else if (choice == -1)
 			return 0;
 	}
+}
+
+static void net_udp_default_team_name(char *name, int team, int color)
+{
+	if (color == 8)
+		snprintf(name, CALLSIGN_LEN + 1, "%s", team ? TXT_RED : TXT_BLUE);
+	else
+		get_color_name(name, CALLSIGN_LEN + 1, color, Netgame.BlackAndWhitePyros);
+}
+
+// the name follows the color until someone types their own
+static void net_udp_set_team_color(struct select_teams_menu_data *menu_data, int team, int color)
+{
+	char automatic[CALLSIGN_LEN + 1];
+	char *name = menu_data->team_names[team];
+
+	net_udp_default_team_name(automatic, team, menu_data->team_colors[team]);
+	if (!name[0] || !strcmp(name, automatic))
+		net_udp_default_team_name(name, team, color);
+	menu_data->team_colors[team] = color;
 }
 
 int net_udp_menu_select_teams_handler(newmenu* menu, d_event* event, void* userdata)
@@ -5064,19 +5084,9 @@ int net_udp_menu_select_teams_handler(newmenu* menu, d_event* event, void* userd
 
 	if (event->type == EVENT_NEWMENU_CHANGED) {
 		if (citem == menu_data->opt_team_a_color) {
-			menu_data->team_colors[0] = menus[citem].value;
-			if (menu_data->team_colors[0] == 8)
-				sprintf(menu_data->team_names[0], "%s", TXT_BLUE);
-			else
-				get_color_name(menu_data->team_names[0], SDL_arraysize(menu_data->team_names[0]),
-					menu_data->team_colors[0], Netgame.BlackAndWhitePyros);
+			net_udp_set_team_color(menu_data, 0, menus[citem].value);
 		} else if (citem == menu_data->opt_team_b_color) {
-			menu_data->team_colors[1] = menus[citem].value;
-			if (menu_data->team_colors[1] == 8)
-				sprintf(menu_data->team_names[1], "%s", TXT_RED);
-			else
-				get_color_name(menu_data->team_names[1], SDL_arraysize(menu_data->team_names[1]),
-					menu_data->team_colors[1], Netgame.BlackAndWhitePyros);
+			net_udp_set_team_color(menu_data, 1, menus[citem].value);
 		}
 	}
 
